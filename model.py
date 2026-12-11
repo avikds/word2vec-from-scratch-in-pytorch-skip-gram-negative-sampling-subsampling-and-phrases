@@ -318,3 +318,110 @@ def merge_phrases(sentences, delta, threshold):
 
     return merged_sentences
 
+# Step 3 - subsample
+import math
+
+
+def keep_probs(counts, t):
+    """
+    Calculate the probability of keeping each word in the vocabulary.
+
+    The probability is calculated using the Word2Vec subsampling formula:
+
+        P(keep w_i) = min(1, sqrt(t / f(w_i)))
+
+    where:
+        f(w_i) = count(w_i) / total_number_of_tokens
+        t = subsampling threshold.
+
+    Args:
+        counts (list[int]): Frequency of each vocabulary word.
+        t (float): Subsampling threshold.
+
+    Returns:
+        list[float]: Probability of keeping each word, aligned with
+                     the input counts.
+
+    Notes:
+        - Probabilities are capped at 1.0.
+        - Words whose frequency is below or equal to t are always kept.
+    """
+
+    # Calculate the total number of tokens in the corpus.
+    total = sum(counts)
+
+    # Handle an empty vocabulary or a corpus with no counted tokens.
+    if total == 0:
+        return [1.0] * len(counts)
+
+    # Calculate the keep probability for each vocabulary word.
+    probabilities = []
+
+    for count in counts:
+
+        # A word with zero frequency cannot occur in the corpus.
+        if count == 0:
+            probabilities.append(1.0)
+            continue
+
+        # Calculate the relative frequency of the word.
+        frequency = count / total
+
+        # Calculate the subsampling probability and cap it at 1.0.
+        probability = min(1.0, math.sqrt(t / frequency))
+
+        probabilities.append(probability)
+
+    return probabilities
+
+
+def subsample(sent_ids, keep, rng):
+    """
+    Subsample sentences by randomly discarding frequent words.
+
+    Each token is retained when:
+
+        rng.random() < keep[token_id]
+
+    Args:
+        sent_ids (list[list[int]]): Sentences represented as
+                                    vocabulary word IDs.
+        keep (list[float]): Probability of keeping each vocabulary word.
+        rng (random.Random): Random number generator used for sampling.
+
+    Returns:
+        list[list[int]]: New sentences containing only retained tokens.
+
+    Notes:
+        - Exactly one random draw is made for every token.
+        - Tokens are processed sentence by sentence, from left to right.
+        - The original sentence structure is preserved.
+        - Empty sentences are retained.
+        - The input sentences are not modified.
+    """
+
+    # Store the resulting subsampled sentences.
+    sampled_sentences = []
+
+    # Process each sentence independently.
+    for sentence in sent_ids:
+
+        sampled_sentence = []
+
+        # Process every token in its original order.
+        for token in sentence:
+
+            # Generate exactly one random number for this token,
+            # even when its keep probability is 1.0.
+            draw = rng.random()
+
+            # Retain the token if the random draw is below its
+            # corresponding keep probability.
+            if draw < keep[token]:
+                sampled_sentence.append(token)
+
+        # Preserve the sentence, even if all its tokens were removed.
+        sampled_sentences.append(sampled_sentence)
+
+    return sampled_sentences
+

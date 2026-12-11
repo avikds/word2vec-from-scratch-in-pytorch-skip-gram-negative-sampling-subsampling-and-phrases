@@ -12,6 +12,7 @@ python scaffold.py
 
 - [x] **1.** build_vocab
 - [x] **2.** merge_phrases
+- [x] **3.** subsample
 
 ---
 
