@@ -676,3 +676,97 @@ def softmax_loss(model, centers, contexts):
 
     return loss
 
+# Step 7 - noise_distribution
+def noise_distribution(counts, power=0.75):
+    """
+    Construct the negative-sampling noise distribution.
+
+    The probability assigned to each word is:
+
+        P_n(w) = U(w) ** power / Z
+
+    where:
+        U(w) = count(w) / total number of tokens
+        Z = sum of U(w) ** power
+
+    Args:
+        counts (list[int] or torch.Tensor):
+            Frequency of each vocabulary word.
+        power (float): Exponent applied to unigram probabilities.
+                       Defaults to 0.75.
+
+    Returns:
+        torch.Tensor: One-dimensional float32 probability tensor
+                      whose entries sum to 1.
+
+    Notes:
+        - The default power of 0.75 follows the second Word2Vec paper.
+        - The resulting distribution gives relatively more probability
+          to rare words compared with the original unigram distribution.
+        - The output is normalized to sum to 1.
+    """
+
+    # Convert word counts into a float32 tensor.
+    counts_tensor = torch.as_tensor(counts, dtype=torch.float32)
+
+    # Calculate the total number of word occurrences.
+    total = counts_tensor.sum()
+
+    # Ensure the input contains valid word frequencies.
+    if counts_tensor.ndim != 1:
+        raise ValueError("counts must be a one-dimensional sequence.")
+
+    if total <= 0:
+        raise ValueError("The total word count must be positive.")
+
+    # Calculate the unigram probability distribution.
+    unigram = counts_tensor / total
+
+    # Raise unigram probabilities to the specified power.
+    powered_probs = unigram.pow(power)
+
+    # Normalize the probabilities so that they sum to 1.
+    noise = powered_probs / powered_probs.sum()
+
+    return noise
+
+
+def draw_negatives(noise, n, k, generator):
+    """
+    Draw negative word IDs from the noise distribution.
+
+    Negative samples are drawn independently with replacement.
+
+    Args:
+        noise (torch.Tensor):
+            One-dimensional probability distribution over
+            vocabulary word IDs.
+        n (int): Number of training examples.
+        k (int): Number of negative samples per training example.
+        generator (torch.Generator):
+            Random number generator controlling the sampling process.
+
+    Returns:
+        torch.Tensor: Long tensor of shape (n, k), containing
+                      sampled negative word IDs.
+
+    Notes:
+        - Sampling is performed with replacement.
+        - All n * k samples are drawn in a single torch.multinomial call.
+        - Samples are reshaped into n rows, with k samples per row.
+        - Each sampled value represents a vocabulary word ID.
+    """
+
+    # Draw all negative samples in one multinomial operation.
+    negatives = torch.multinomial(
+        noise,
+        n * k,
+        replacement=True,
+        generator=generator
+    )
+
+    # Reshape the sampled word IDs into (n, k).
+    negatives = negatives.reshape(n, k)
+
+    return negatives
+
