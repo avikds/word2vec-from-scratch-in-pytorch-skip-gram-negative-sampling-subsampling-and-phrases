@@ -770,3 +770,68 @@ def draw_negatives(noise, n, k, generator):
 
     return negatives
 
+# Step 8 - neg_loss
+def neg_loss(model, centers, contexts, negatives):
+    """
+    Calculate the Skip-gram negative sampling loss.
+
+    The objective to maximize for each training pair is:
+
+        log(sigmoid(v'_o . v_c))
+        + sum(log(sigmoid(-v'_n . v_c)))
+
+    The returned loss is the negative of this objective,
+    averaged over the batch.
+
+    Args:
+        model (SkipGram): Skip-gram model containing input
+                          and output embedding tables.
+        centers (torch.Tensor): Long tensor of shape (B,)
+                                containing center word IDs.
+        contexts (torch.Tensor): Long tensor of shape (B,)
+                                 containing positive context word IDs.
+        negatives (torch.Tensor): Long tensor of shape (B, K)
+                                  containing negative word IDs.
+
+    Returns:
+        torch.Tensor: Scalar tensor representing the mean
+                      negative sampling loss over the batch.
+
+    Notes:
+        - Positive scores are calculated using model(centers, contexts).
+        - Negative scores are calculated using model(centers, negatives).
+        - F.logsigmoid() provides numerical stability.
+        - Negative log-probabilities are summed over the K negative
+          samples for each training pair.
+        - The final loss is averaged over the batch.
+    """
+
+    # Calculate dot products between center words and positive contexts.
+    # Shape: (B,)
+    positive_scores = model(centers, contexts)
+
+    # Calculate dot products between center words and negative samples.
+    # Shape: (B, K)
+    negative_scores = model(centers, negatives)
+
+    # Calculate the log-sigmoid of positive scores.
+    # Encourages the model to assign higher scores to real context words.
+    # Shape: (B,)
+    positive_loss = F.logsigmoid(positive_scores)
+
+    # Calculate the log-sigmoid of the negated negative scores.
+    # Encourages the model to assign lower scores to negative samples.
+    # Shape: (B, K)
+    negative_loss = F.logsigmoid(-negative_scores)
+
+    # Sum the negative-sample contributions for each training pair.
+    # Shape: (B,)
+    negative_loss = negative_loss.sum(dim=1)
+
+    # Combine positive and negative contributions.
+    # Take the negative because we want to minimize the loss.
+    # Average across the batch to obtain a scalar.
+    loss = -(positive_loss + negative_loss).mean()
+
+    return loss
+

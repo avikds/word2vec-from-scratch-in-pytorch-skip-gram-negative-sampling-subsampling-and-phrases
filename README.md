@@ -17,6 +17,7 @@ python scaffold.py
 - [x] **5.** SkipGram
 - [x] **6.** softmax_loss
 - [x] **7.** noise_distribution
+- [x] **8.** neg_loss
 
 ---
 
