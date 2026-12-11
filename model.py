@@ -196,3 +196,125 @@ def encode(sentences, words):
 
     return encoded_sentences
 
+# Step 2 - merge_phrases
+def phrase_scores(sentences, delta):
+    """
+    Calculate the phrase score for every bigram occurring in the corpus.
+
+    The score is calculated using the formula:
+
+        score(w_i, w_j) =
+            (count(w_i, w_j) - delta) /
+            (count(w_i) * count(w_j))
+
+    Args:
+        sentences (list[list[str]]): A list of tokenized sentences.
+        delta (float): Discounting parameter used in the phrase score.
+
+    Returns:
+        dict: A dictionary mapping each observed bigram tuple
+              (w_i, w_j) to its corresponding phrase score.
+
+    Notes:
+        - Word counts are calculated across the entire corpus.
+        - Bigram counts include only adjacent words within the same sentence.
+        - Bigrams never cross sentence boundaries.
+    """
+
+    # Count individual word occurrences across the entire corpus.
+    word_counts = Counter(
+        word
+        for sentence in sentences
+        for word in sentence
+    )
+
+    # Count adjacent word pairs within each sentence.
+    bigram_counts = Counter(
+        (sentence[i], sentence[i + 1])
+        for sentence in sentences
+        for i in range(len(sentence) - 1)
+    )
+
+    # Calculate the phrase score for every observed bigram.
+    scores = {}
+
+    for (word_i, word_j), count in bigram_counts.items():
+
+        # Apply the bigram scoring formula.
+        score = (
+            count - delta
+        ) / (
+            word_counts[word_i] * word_counts[word_j]
+        )
+
+        scores[(word_i, word_j)] = score
+
+    return scores
+
+
+def merge_phrases(sentences, delta, threshold):
+    """
+    Merge adjacent words into phrase tokens when their phrase score
+    is strictly greater than the specified threshold.
+
+    Args:
+        sentences (list[list[str]]): A list of tokenized sentences.
+        delta (float): Discounting parameter used in phrase scoring.
+        threshold (float): Minimum phrase score required for merging.
+
+    Returns:
+        list[list[str]]: New sentences with qualifying adjacent
+                         bigrams merged using an underscore.
+
+    Notes:
+        - Phrase scores are calculated once using the original input.
+        - Each sentence is scanned from left to right.
+        - A merged pair becomes one token, and scanning continues
+          after both original words.
+        - The input sentences are not modified.
+    """
+
+    # Calculate phrase scores using the original sentences.
+    scores = phrase_scores(sentences, delta)
+
+    # Store the resulting sentences without modifying the input.
+    merged_sentences = []
+
+    # Process each sentence independently.
+    for sentence in sentences:
+
+        merged_sentence = []
+        i = 0
+
+        # Scan the sentence from left to right.
+        while i < len(sentence):
+
+            # Check whether a next word exists.
+            if i + 1 < len(sentence):
+
+                bigram = (sentence[i], sentence[i + 1])
+
+                # Merge the two words only when their score
+                # is strictly greater than the threshold.
+                if scores[bigram] > threshold:
+
+                    merged_word = (
+                        sentence[i] + "_" + sentence[i + 1]
+                    )
+
+                    merged_sentence.append(merged_word)
+
+                    # Skip both words because they form one phrase.
+                    i += 2
+
+                    continue
+
+            # Keep the current word unchanged if it cannot be merged.
+            merged_sentence.append(sentence[i])
+
+            i += 1
+
+        merged_sentences.append(merged_sentence)
+
+    return merged_sentences
+
