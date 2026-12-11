@@ -835,3 +835,113 @@ def neg_loss(model, centers, contexts, negatives):
 
     return loss
 
+# Step 9 - train_epoch
+def train_epoch(model, pairs, noise, optimizer, k=5, batch_size=512, generator=None):
+    """
+    Train the Skip-gram model for one epoch using negative sampling.
+
+    The training pairs are shuffled once, divided into mini-batches,
+    and used to update the model through the Adagrad optimizer.
+
+    Args:
+        model (SkipGram): Skip-gram model to be trained.
+        pairs (list[tuple[int, int]]): Training pairs containing
+                                      (center_word_id, context_word_id).
+        noise (torch.Tensor): Noise distribution used for negative
+                              sampling, typically from noise_distribution().
+        optimizer (torch.optim.Optimizer): Optimizer operating on
+                                           the model parameters.
+        k (int): Number of negative samples per positive pair.
+                 Defaults to 5.
+        batch_size (int): Number of positive pairs per mini-batch.
+                          Defaults to 512.
+        generator (torch.Generator or None): Random number generator
+                                             used for shuffling and
+                                             negative sampling.
+                                             If None, a generator with
+                                             seed 0 is created.
+
+    Returns:
+        list[float]: Loss values for each mini-batch during the epoch.
+
+    Notes:
+        - Training pairs are shuffled using one torch.randperm() call.
+        - Negative samples are drawn independently for each batch.
+        - The same generator is used for permutation and negative sampling.
+        - The final mini-batch may contain fewer than batch_size pairs.
+        - Gradients are cleared before every optimizer update.
+        - Loss values are returned as Python floats.
+    """
+
+    # Create a reproducible random generator if none is provided.
+    if generator is None:
+        generator = torch.Generator().manual_seed(0)
+
+    # Ensure the batch size is valid.
+    if batch_size <= 0:
+        raise ValueError("batch_size must be a positive integer.")
+
+    # Convert the training pairs into a long tensor.
+    # Shape: (N, 2), where N is the number of training pairs.
+    pair_tensor = torch.as_tensor(
+        pairs,
+        dtype=torch.long
+    ).reshape(len(pairs), 2)
+
+    # Get the total number of training pairs.
+    N = pair_tensor.size(0)
+
+    # Generate exactly one random permutation of the training pairs.
+    # This is the first random operation using the generator.
+    order = torch.randperm(
+        N,
+        generator=generator
+    )
+
+    # Store the loss of each mini-batch.
+    batch_losses = []
+
+    # Iterate through the shuffled pairs in consecutive batches.
+    for start in range(0, N, batch_size):
+
+        # Select indices for the current mini-batch.
+        batch_indices = order[start:start + batch_size]
+
+        # Retrieve the current batch.
+        batch = pair_tensor[batch_indices]
+
+        # Separate center and positive context word IDs.
+        centers = batch[:, 0]
+        contexts = batch[:, 1]
+
+        # Draw k negative samples for every positive pair.
+        # Shape: (current_batch_size, k).
+        negatives = draw_negatives(
+            noise,
+            len(batch),
+            k,
+            generator
+        )
+
+        # Calculate the negative sampling loss.
+        loss = neg_loss(
+            model,
+            centers,
+            contexts,
+            negatives
+        )
+
+        # Clear gradients from the previous mini-batch.
+        optimizer.zero_grad()
+
+        # Compute gradients through backpropagation.
+        loss.backward()
+
+        # Update model parameters using the optimizer.
+        optimizer.step()
+
+        # Record the detached loss as a Python float.
+        batch_losses.append(loss.item())
+
+    return batch_losses
+

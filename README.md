@@ -18,6 +18,7 @@ python scaffold.py
 - [x] **6.** softmax_loss
 - [x] **7.** noise_distribution
 - [x] **8.** neg_loss
+- [x] **9.** train_epoch
 
 ---
 
