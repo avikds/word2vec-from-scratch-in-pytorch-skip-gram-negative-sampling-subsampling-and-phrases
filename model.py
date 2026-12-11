@@ -1308,3 +1308,246 @@ def analogy_accuracy(model, words, questions):
 
     return correct / len(questions)
 
+# Step 12 - word2vec
+import time
+
+
+def word2vec(
+    sentences,
+    dim=32,
+    window=5,
+    k=5,
+    t=None,
+    phrase_threshold=None,
+    delta=5,
+    epochs=4,
+    lr=0.2,
+    batch_size=512,
+    seed=0,
+    questions=None
+):
+    """
+    Train a Skip-gram Word2Vec model using negative sampling.
+
+    The complete pipeline includes:
+        1. Optional phrase detection and merging.
+        2. Vocabulary construction and sentence encoding.
+        3. Negative-sampling noise distribution construction.
+        4. Optional frequent-word subsampling.
+        5. Random-window Skip-gram pair generation.
+        6. Mini-batch negative-sampling training.
+        7. Optional analogy evaluation after every epoch.
+
+    Args:
+        sentences (list[list[str]]):
+            Input corpus containing tokenized sentences.
+
+        dim (int):
+            Dimensionality of the word embeddings. Defaults to 32.
+
+        window (int):
+            Maximum context window size. Defaults to 5.
+
+        k (int):
+            Number of negative samples per positive training pair.
+            Defaults to 5.
+
+        t (float or None):
+            Subsampling threshold for frequent words.
+            If None, subsampling is disabled.
+
+        phrase_threshold (float or None):
+            Minimum bigram score required for phrase merging.
+            If None, phrase detection is disabled.
+
+        delta (float):
+            Discounting parameter used in phrase scoring.
+            Defaults to 5.
+
+        epochs (int):
+            Number of complete training passes. Defaults to 4.
+
+        lr (float):
+            Learning rate for the Adagrad optimizer.
+            Defaults to 0.2.
+
+        batch_size (int):
+            Number of positive training pairs per mini-batch.
+            Defaults to 512.
+
+        seed (int):
+            Random seed used for reproducible initialization
+            and random sampling. Defaults to 0.
+
+        questions (list[tuple] or None):
+            Optional analogy questions represented as
+            (a, b, c, d). If provided, analogy accuracy is
+            evaluated after every training epoch.
+
+    Returns:
+        tuple:
+            model (SkipGram):
+                The trained Skip-gram model.
+
+            words (list[str]):
+                Vocabulary words, where each position
+                corresponds to a word ID.
+
+            history (list[dict]):
+                Training statistics for every epoch, containing:
+                    - epoch: Epoch number (starting from 1).
+                    - pairs: Number of Skip-gram pairs generated.
+                    - loss: Mean of the mini-batch losses.
+                    - seconds: Cumulative training time in seconds,
+                               excluding analogy evaluation.
+                    - accuracy: Analogy accuracy, or None if
+                                questions were not provided.
+
+    Notes:
+        - All epochs share the same optimizer and random generators.
+        - Phrase detection and subsampling are optional.
+        - The random generators are initialized only once.
+        - Training time is cumulative across epochs.
+        - Empty batches are handled without division by zero.
+    """
+
+    # ---------------------------------------------------------
+    # 1. Optional phrase detection and merging
+    # ---------------------------------------------------------
+
+    if phrase_threshold is not None:
+        sentences = merge_phrases(
+            sentences,
+            delta,
+            phrase_threshold
+        )
+
+    # ---------------------------------------------------------
+    # 2. Build vocabulary and encode sentences
+    # ---------------------------------------------------------
+
+    # Construct the vocabulary and calculate word frequencies.
+    words, counts = build_vocab(sentences)
+
+    # Convert sentences into vocabulary word IDs.
+    ids = encode(sentences, words)
+
+    # ---------------------------------------------------------
+    # 3. Construct the negative-sampling noise distribution
+    # ---------------------------------------------------------
+
+    # Calculate the unigram distribution raised to the 3/4 power.
+    noise = noise_distribution(counts)
+
+    # Calculate keep probabilities only when subsampling is enabled.
+    if t is not None:
+        keep = keep_probs(counts, t)
+
+    # ---------------------------------------------------------
+    # 4. Initialize the model, optimizer and random generators
+    # ---------------------------------------------------------
+
+    # Set the PyTorch random seed for reproducibility.
+    torch.manual_seed(seed)
+
+    # Initialize the Skip-gram model.
+    model = SkipGram(
+        len(words),
+        dim
+    )
+
+    # Initialize the Adagrad optimizer.
+    optimizer = torch.optim.Adagrad(
+        model.parameters(),
+        lr=lr
+    )
+
+    # Create a Python random generator for subsampling
+    # and random context-window selection.
+    rng = random.Random(seed)
+
+    # Create a PyTorch random generator for shuffling
+    # training pairs and drawing negative samples.
+    generator = torch.Generator().manual_seed(seed)
+
+    # Store training statistics for every epoch.
+    history = []
+
+    # Start measuring cumulative training time.
+    # Analogy evaluation time is excluded from the recorded times.
+    start_time = time.time()
+
+    # ---------------------------------------------------------
+    # 5. Train the model for the specified number of epochs
+    # ---------------------------------------------------------
+
+    for epoch in range(1, epochs + 1):
+
+        # Apply frequent-word subsampling when enabled.
+        if t is not None:
+            current = subsample(
+                ids,
+                keep,
+                rng
+            )
+        else:
+            current = ids
+
+        # Generate Skip-gram center-context training pairs
+        # using randomly sized context windows.
+        pairs = skipgram_pairs(
+            current,
+            window,
+            rng
+        )
+
+        # Train the model using mini-batch negative sampling.
+        losses = train_epoch(
+            model,
+            pairs,
+            noise,
+            optimizer,
+            k,
+            batch_size,
+            generator
+        )
+
+        # Calculate the mean mini-batch loss.
+        # Handle cases where no training pairs were generated.
+        mean_loss = (
+            sum(losses) / len(losses)
+            if losses
+            else 0.0
+        )
+
+        # Measure cumulative training time before analogy evaluation.
+        elapsed = time.time() - start_time
+
+        # -----------------------------------------------------
+        # 6. Evaluate analogy accuracy when questions are provided
+        # -----------------------------------------------------
+
+        if questions is not None:
+            accuracy = analogy_accuracy(
+                model,
+                words,
+                questions
+            )
+        else:
+            accuracy = None
+
+        # Record the statistics for the current epoch.
+        history.append({
+            "epoch": epoch,
+            "pairs": len(pairs),
+            "loss": mean_loss,
+            "seconds": elapsed,
+            "accuracy": accuracy
+        })
+
+    # ---------------------------------------------------------
+    # 7. Return the trained model, vocabulary and training history
+    # ---------------------------------------------------------
+
+    return model, words, history
+

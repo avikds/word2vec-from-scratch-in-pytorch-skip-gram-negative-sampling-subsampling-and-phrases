@@ -21,6 +21,7 @@ python scaffold.py
 - [x] **9.** train_epoch
 - [x] **10.** most_similar
 - [x] **11.** analogy
+- [x] **12.** word2vec
 
 ---
 
