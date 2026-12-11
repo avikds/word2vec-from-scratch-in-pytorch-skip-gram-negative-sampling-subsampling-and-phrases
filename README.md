@@ -20,6 +20,7 @@ python scaffold.py
 - [x] **8.** neg_loss
 - [x] **9.** train_epoch
 - [x] **10.** most_similar
+- [x] **11.** analogy
 
 ---
 

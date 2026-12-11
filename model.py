@@ -1086,3 +1086,225 @@ def most_similar(model, words, query, n=5, exclude=()):
         for idx in top_indices.tolist()
     ]
 
+# Step 11 - analogy
+def analogy(model, words, a, b, c):
+    """
+    Solve a word analogy using vector arithmetic.
+
+    For the analogy:
+        a is to b as c is to ?
+
+    Calculate the target vector:
+
+        x = E[b] - E[a] + E[c]
+
+    where E contains the normalized input word vectors.
+
+    Return the word whose normalized vector has the highest
+    cosine similarity with the target vector, excluding a, b,
+    and c from the candidates.
+
+    Args:
+        model (SkipGram): Trained Skip-gram model.
+        words (list[str]): Vocabulary list, where each position
+                           represents a word ID.
+        a (str): First word in the analogy.
+        b (str): Word related to a.
+        c (str): Third word in the analogy.
+
+    Returns:
+        str or None: Predicted analogy word, or None if the
+                     input words are missing or no candidate
+                     vocabulary words remain.
+    """
+
+    # Create a mapping from words to their vocabulary IDs.
+    word_to_id = {
+        word: idx
+        for idx, word in enumerate(words)
+    }
+
+    # Ensure all three input words exist in the vocabulary.
+    if any(word not in word_to_id for word in (a, b, c)):
+        return None
+
+    # Retrieve the normalized input word vectors.
+    # Shape: (vocab_size, dim)
+    E = unit_vectors(model)
+
+    # Calculate the target analogy vector:
+    # b - a + c
+    x = (
+        E[word_to_id[b]]
+        - E[word_to_id[a]]
+        + E[word_to_id[c]]
+    )
+
+    # Normalize the target vector to unit length.
+    x = F.normalize(x, p=2, dim=0)
+
+    # Calculate cosine similarity between the target vector
+    # and every word vector in the vocabulary.
+    similarities = torch.matmul(E, x)
+
+    # Identify the vocabulary IDs of a, b, and c.
+    excluded_ids = {
+        word_to_id[a],
+        word_to_id[b],
+        word_to_id[c]
+    }
+
+    # Exclude the three input words from the candidates.
+    similarities = similarities.clone()
+    similarities[list(excluded_ids)] = float("-inf")
+
+    # Sort by descending cosine similarity.
+    # Stable sorting preserves vocabulary order when scores tie.
+    sorted_indices = torch.argsort(
+        similarities,
+        descending=True,
+        stable=True
+    )
+
+    # Return the highest-scoring remaining candidate.
+    for idx in sorted_indices.tolist():
+        if similarities[idx].item() != float("-inf"):
+            return words[idx]
+
+    return None
+
+
+def analogy_questions(world):
+    """
+    Generate word analogy questions from the country dataset.
+
+    For every ordered pair of different rows (r1, r2), generate
+    three types of analogies:
+
+        1. Country -> Capital
+        2. Country -> Adjective
+        3. Capital -> Adjective
+
+    Each question is represented as (a, b, c, d), meaning:
+
+        a is to b as c is to d.
+
+    Spaces in multi-word names are replaced with underscores.
+
+    Args:
+        world (list[tuple]): Country data containing rows of
+                             (country, capital, adjective, river).
+
+    Returns:
+        list[tuple[str, str, str, str]]:
+            All generated analogy questions in the specified order.
+
+    Notes:
+        - The outer loop iterates over r1.
+        - The inner loop iterates over r2.
+        - Rows cannot be paired with themselves.
+        - The relation order is country-capital,
+          country-adjective, and capital-adjective.
+        - Rivers are not used.
+    """
+
+    # Store all generated analogy questions.
+    questions = []
+
+    # Define the three relationships using column indices.
+    # Each tuple represents (a_column, b_column).
+    relations = [
+        (0, 1),  # Country -> Capital
+        (0, 2),  # Country -> Adjective
+        (1, 2)   # Capital -> Adjective
+    ]
+
+    # Iterate through every possible first row.
+    for i, r1 in enumerate(world):
+
+        # Iterate through every possible second row.
+        for j, r2 in enumerate(world):
+
+            # Skip pairs referring to the same row.
+            if i == j:
+                continue
+
+            # Generate analogy questions for all three relations.
+            for a_idx, b_idx in relations:
+
+                # Extract the first relationship from r1.
+                a = r1[a_idx].replace(" ", "_")
+                b = r1[b_idx].replace(" ", "_")
+
+                # Extract the corresponding relationship from r2.
+                c = r2[a_idx].replace(" ", "_")
+                d = r2[b_idx].replace(" ", "_")
+
+                # Append the analogy question.
+                questions.append((a, b, c, d))
+
+    return questions
+
+
+def analogy_accuracy(model, words, questions):
+    """
+    Evaluate the Skip-gram model on a collection of analogy questions.
+
+    A question is correct when:
+
+        analogy(model, words, a, b, c) == d
+
+    Questions containing any word absent from the vocabulary
+    are counted as incorrect.
+
+    Args:
+        model (SkipGram): Trained Skip-gram model.
+        words (list[str]): Vocabulary list.
+        questions (list[tuple]): Analogy questions represented
+                                 as (a, b, c, d).
+
+    Returns:
+        float: Fraction of correctly answered questions.
+
+    Notes:
+        - All four words must exist in the vocabulary.
+        - Missing vocabulary words count as incorrect answers.
+        - The denominator includes every supplied question.
+        - Returns 0.0 when the question list is empty.
+    """
+
+    # Create a set for efficient vocabulary membership checks.
+    vocabulary = set(words)
+
+    # Count correctly answered analogy questions.
+    correct = 0
+
+    # Evaluate every analogy question.
+    for a, b, c, d in questions:
+
+        # A question with any missing word is automatically incorrect.
+        if not all(
+            word in vocabulary
+            for word in (a, b, c, d)
+        ):
+            continue
+
+        # Predict the answer using vector arithmetic.
+        prediction = analogy(
+            model,
+            words,
+            a,
+            b,
+            c
+        )
+
+        # Count the question as correct if the prediction matches d.
+        if prediction == d:
+            correct += 1
+
+    # Calculate the fraction of correctly answered questions.
+    if len(questions) == 0:
+        return 0.0
+
+    return correct / len(questions)
+
