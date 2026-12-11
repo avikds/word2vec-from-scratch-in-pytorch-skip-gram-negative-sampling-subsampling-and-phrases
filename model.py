@@ -945,3 +945,144 @@ def train_epoch(model, pairs, noise, optimizer, k=5, batch_size=512, generator=N
 
     return batch_losses
 
+# Step 10 - most_similar
+def unit_vectors(model):
+    """
+    Extract and L2-normalize the input embedding vectors.
+
+    Args:
+        model (SkipGram): Trained Skip-gram model.
+
+    Returns:
+        torch.Tensor: Detached, normalized input embeddings
+                      of shape (vocab_size, dim).
+    """
+
+    # Extract input embeddings and detach them from the graph.
+    vectors = model.in_vectors.weight.detach()
+
+    # Normalize every word vector to unit length.
+    return F.normalize(vectors, p=2, dim=1)
+
+
+def most_similar(model, words, query, n=5, exclude=()):
+    """
+    Find the n most similar words using cosine similarity.
+
+    Args:
+        model (SkipGram): Trained Skip-gram model.
+        words (list[str]): Vocabulary list, where position is word ID.
+        query (str or torch.Tensor): Query word or query vector.
+        n (int): Number of nearest neighbours to return.
+        exclude (iterable[str]): Words that must not be returned.
+
+    Returns:
+        list[str]: Words ranked by descending cosine similarity.
+
+    Notes:
+        - String queries use the corresponding input embedding.
+        - Tensor queries are normalized before comparison.
+        - The query word is excluded for string queries.
+        - Explicitly excluded words are never returned.
+        - Ties preserve the original vocabulary order.
+    """
+
+    # Handle requests for zero or fewer neighbours.
+    if n <= 0:
+        return []
+
+    # Create a word-to-ID mapping.
+    word_to_id = {
+        word: idx for idx, word in enumerate(words)
+    }
+
+    # Retrieve normalized input embeddings.
+    vectors = unit_vectors(model)
+
+    # Validate vocabulary size.
+    if len(words) != vectors.size(0):
+        raise ValueError(
+            "The vocabulary size must match the embedding table."
+        )
+
+    # Identify vocabulary indices to exclude.
+    excluded_ids = {
+        word_to_id[word]
+        for word in exclude
+        if word in word_to_id
+    }
+
+    # Handle a string query.
+    if isinstance(query, str):
+
+        if query not in word_to_id:
+            raise ValueError(
+                f"Query word '{query}' is not present in the vocabulary."
+            )
+
+        query_id = word_to_id[query]
+
+        # Retrieve the corresponding normalized word vector.
+        query_vector = vectors[query_id]
+
+        # Never return the query word itself.
+        excluded_ids.add(query_id)
+
+    else:
+
+        # Convert the query into the same dtype and device as embeddings.
+        query_vector = torch.as_tensor(
+            query,
+            dtype=vectors.dtype,
+            device=vectors.device
+        )
+
+        # Validate query dimensions.
+        if (
+            query_vector.ndim != 1
+            or query_vector.numel() != vectors.size(1)
+        ):
+            raise ValueError(
+                "A tensor query must be one-dimensional "
+                "and match the embedding dimension."
+            )
+
+        # Normalize the query vector.
+        query_vector = F.normalize(
+            query_vector.detach(),
+            p=2,
+            dim=0
+        )
+
+    # Calculate cosine similarities against all vocabulary words.
+    similarities = torch.matmul(vectors, query_vector)
+
+    # Exclude specified vocabulary words.
+    if excluded_ids:
+        similarities = similarities.clone()
+        similarities[list(excluded_ids)] = float("-inf")
+
+    # Calculate the number of valid candidates.
+    available = len(words) - len(excluded_ids)
+    top_n = min(n, available)
+
+    if top_n <= 0:
+        return []
+
+    # Sort by descending similarity.
+    # Stable sorting preserves vocabulary order when scores are tied.
+    sorted_indices = torch.argsort(
+        similarities,
+        descending=True,
+        stable=True
+    )
+
+    # Select the top n vocabulary indices.
+    top_indices = sorted_indices[:top_n]
+
+    # Convert vocabulary indices back into words.
+    return [
+        words[idx]
+        for idx in top_indices.tolist()
+    ]
+

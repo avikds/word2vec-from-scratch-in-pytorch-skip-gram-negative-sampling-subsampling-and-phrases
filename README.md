@@ -19,6 +19,7 @@ python scaffold.py
 - [x] **7.** noise_distribution
 - [x] **8.** neg_loss
 - [x] **9.** train_epoch
+- [x] **10.** most_similar
 
 ---
 
