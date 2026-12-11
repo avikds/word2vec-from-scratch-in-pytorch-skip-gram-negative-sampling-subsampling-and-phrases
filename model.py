@@ -425,3 +425,75 @@ def subsample(sent_ids, keep, rng):
 
     return sampled_sentences
 
+# Step 4 - skipgram_pairs
+def skipgram_pairs(sent_ids, window, rng):
+    """
+    Generate Skip-gram (center, context) training pairs using
+    a randomly sized context window.
+
+    For every word position i in each sentence:
+        1. Draw a random window size R between 1 and window.
+        2. Collect all context words within R positions of i.
+        3. Exclude the center word itself.
+        4. Append (center, context) pairs in left-to-right order.
+
+    Args:
+        sent_ids (list[list[int]]): Sentences represented as
+                                    vocabulary word IDs.
+        window (int): Maximum context window size.
+        rng (random.Random): Random number generator used to
+                             determine the context window size.
+
+    Returns:
+        list[tuple[int, int]]: Skip-gram training pairs, where
+                               each tuple contains (center, context).
+
+    Notes:
+        - The random window size is drawn independently for every
+          word position.
+        - Both endpoints of the context window are inclusive.
+        - The center word is excluded from its context.
+        - Context words are processed in increasing position order.
+        - Exactly one random draw is made for every token.
+        - Pairs never cross sentence boundaries.
+        - Positions with no available context still consume a
+          random window-size draw.
+    """
+
+    # Store all generated (center, context) pairs.
+    pairs = []
+
+    # Process each sentence independently.
+    for sentence in sent_ids:
+
+        sentence_length = len(sentence)
+
+        # Visit every word position from left to right.
+        for i in range(sentence_length):
+
+            # Draw a random context window size.
+            # Both 1 and window are included.
+            R = rng.randint(1, window)
+
+            # Determine the valid context boundaries.
+            start = max(0, i - R)
+            end = min(sentence_length, i + R + 1)
+
+            # Get the center word ID.
+            center = sentence[i]
+
+            # Visit context positions in increasing order.
+            for j in range(start, end):
+
+                # Exclude the center word itself.
+                if j == i:
+                    continue
+
+                # Get the context word ID.
+                context = sentence[j]
+
+                # Append the (center, context) training pair.
+                pairs.append((center, context))
+
+    return pairs
+
