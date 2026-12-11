@@ -15,6 +15,7 @@ python scaffold.py
 - [x] **3.** subsample
 - [x] **4.** skipgram_pairs
 - [x] **5.** SkipGram
+- [x] **6.** softmax_loss
 
 ---
 

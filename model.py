@@ -604,3 +604,75 @@ class SkipGram(nn.Module):
 
         return scores
 
+# Step 6 - softmax_loss
+import torch.nn.functional as F
+
+
+def softmax_loss(model, centers, contexts):
+    """
+    Calculate the Skip-gram loss using the full softmax objective.
+
+    For each center word, calculate the probability of every
+    vocabulary word being its context using the softmax function.
+
+    The probability is:
+
+        P(context | center) =
+            exp(v_context' . v_center) /
+            sum_w exp(v_w' . v_center)
+
+    The loss is the mean negative log-likelihood of the
+    actual context words across the batch.
+
+    Args:
+        model (SkipGram): Skip-gram model containing input and
+                          output embedding tables.
+        centers (torch.Tensor): Long tensor of shape (B,)
+                                containing center word IDs.
+        contexts (torch.Tensor): Long tensor of shape (B,)
+                                 containing corresponding context
+                                 word IDs.
+
+    Returns:
+        torch.Tensor: Scalar tensor representing the mean
+                      negative log-likelihood over the batch.
+
+    Notes:
+        - Scores are calculated against the entire vocabulary.
+        - The output embedding table is transposed before
+          matrix multiplication.
+        - F.log_softmax is used for numerical stability.
+        - The loss is averaged over the batch.
+    """
+
+    # Retrieve input embeddings for the center words.
+    # Shape: (B, dim)
+    center_vectors = model.in_vectors(centers)
+
+    # Retrieve the complete output embedding table.
+    # Shape: (vocab_size, dim)
+    output_vectors = model.out_vectors.weight
+
+    # Calculate scores for every vocabulary word.
+    # Shape: (B, vocab_size)
+    scores = torch.matmul(
+        center_vectors,
+        output_vectors.T
+    )
+
+    # Apply numerically stable log-softmax over the vocabulary.
+    # Shape: (B, vocab_size)
+    log_probs = F.log_softmax(scores, dim=1)
+
+    # Select the log-probability of each actual context word.
+    # Shape: (B, 1)
+    target_log_probs = log_probs.gather(
+        dim=1,
+        index=contexts.unsqueeze(1)
+    )
+
+    # Calculate the mean negative log-likelihood.
+    loss = -target_log_probs.mean()
+
+    return loss
+
