@@ -497,3 +497,110 @@ def skipgram_pairs(sent_ids, window, rng):
 
     return pairs
 
+# Step 5 - SkipGram
+import torch
+import torch.nn as nn
+
+
+class SkipGram(nn.Module):
+    """
+    Skip-gram Word2Vec model with separate input and output embeddings.
+
+    Each word has:
+        - An input vector (center word representation).
+        - An output vector (context word representation).
+
+    The model calculates the dot product between the input vector
+    of each center word and the output vector of its context word.
+    """
+
+    def __init__(self, vocab_size, dim):
+        """
+        Initialize the Skip-gram model.
+
+        Args:
+            vocab_size (int): Number of unique words in the vocabulary.
+            dim (int): Dimensionality of the word embeddings.
+
+        Attributes:
+            in_vectors (nn.Embedding): Input embedding table initialized
+                uniformly within [-0.5/dim, 0.5/dim].
+            out_vectors (nn.Embedding): Output embedding table initialized
+                with zeros.
+        """
+
+        super().__init__()
+
+        # Create the input embedding table.
+        self.in_vectors = nn.Embedding(vocab_size, dim)
+
+        # Initialize input embeddings uniformly in the specified range.
+        nn.init.uniform_(
+            self.in_vectors.weight,
+            -0.5 / dim,
+            0.5 / dim
+        )
+
+        # Create the output embedding table.
+        self.out_vectors = nn.Embedding(vocab_size, dim)
+
+        # Initialize all output embeddings to zero.
+        nn.init.zeros_(self.out_vectors.weight)
+
+    def forward(self, centers, contexts):
+        """
+        Calculate center-context dot products.
+
+        Args:
+            centers (torch.Tensor):
+                Long tensor of shape (B,) containing center word IDs.
+
+            contexts (torch.Tensor):
+                Long tensor of shape (B,) containing one context word
+                per center, or shape (B, K) containing K contexts
+                per center.
+
+        Returns:
+            torch.Tensor:
+                Dot products of shape (B,) or (B, K), respectively.
+
+        Notes:
+            No bias, hidden layer, or activation function is used.
+        """
+
+        # Look up the input embeddings of the center words.
+        center_vectors = self.in_vectors(centers)
+
+        # Look up the output embeddings of the context words.
+        context_vectors = self.out_vectors(contexts)
+
+        # Case 1: One context word per center.
+        if contexts.dim() == 1:
+
+            # Calculate the dot product along the embedding dimension.
+            scores = torch.sum(
+                center_vectors * context_vectors,
+                dim=-1
+            )
+
+        # Case 2: Multiple context words per center.
+        elif contexts.dim() == 2:
+
+            # Expand center embeddings to shape (B, 1, dim)
+            # so they can be compared with all K context embeddings.
+            center_vectors = center_vectors.unsqueeze(1)
+
+            # Calculate dot products along the embedding dimension.
+            # Resulting shape: (B, K).
+            scores = torch.sum(
+                center_vectors * context_vectors,
+                dim=-1
+            )
+
+        else:
+            raise ValueError(
+                "contexts must have shape (B,) or (B, K)."
+            )
+
+        return scores
+
